@@ -19,12 +19,34 @@ export type FileRow = {
 let client: NeonQueryFunction<false, false> | null = null;
 let ready: Promise<void> | null = null;
 
+// Vercel's storage integrations prefix their variables (storage1345_DATABASE_URL
+// and friends), so match on the suffix instead of an exact name. Pooled first,
+// direct connection only as a fallback.
+function connectionString() {
+  const env = process.env;
+  const names = Object.keys(env).filter((k) => env[k]);
+
+  const pick = (test: (k: string) => boolean) => {
+    const hit = names.find(test);
+    return hit ? env[hit] : undefined;
+  };
+
+  return (
+    env.DATABASE_URL ||
+    env.POSTGRES_URL ||
+    pick((k) => k.endsWith("_DATABASE_URL")) ||
+    pick((k) => k.endsWith("_POSTGRES_URL")) ||
+    pick((k) => k.endsWith("DATABASE_URL_UNPOOLED")) ||
+    pick((k) => k.endsWith("POSTGRES_URL_NON_POOLING"))
+  );
+}
+
 // Connect on the first query, not on import. Next touches every route file
 // during the build, when the env vars aren't around yet.
 function sql() {
   if (!client) {
-    const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
-    if (!url) throw new Error("DATABASE_URL is not set");
+    const url = connectionString();
+    if (!url) throw new Error("No Postgres connection string in the environment");
     client = neon(url);
   }
   return client;
